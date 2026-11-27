@@ -26,6 +26,7 @@ import csv
 import datetime
 import functools
 import http.server
+import io
 import json
 import os
 import random
@@ -87,6 +88,22 @@ def fetch_json(url, timeout=20, retries=2):
             with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
                 return json.loads(raw)
+        except Exception as exc:
+            if attempt < retries:
+                wait = 3.0 + random.uniform(1.0, 2.5)
+                print(f"  [重試 {attempt+1}/{retries}] {url} 失敗 ({exc})，等待 {wait:.1f}s...")
+                time.sleep(wait)
+            else:
+                raise
+
+
+def fetch_text(url, timeout=20, retries=2):
+    ctx = ssl.create_default_context()
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
+                return resp.read().decode("utf-8", errors="replace").lstrip("\ufeff")
         except Exception as exc:
             if attempt < retries:
                 wait = 3.0 + random.uniform(1.0, 2.5)
@@ -221,14 +238,29 @@ def sync_twse_daily(conn):
     """抓取 TWSE 上市全市場當日收盤行情（單次請求取得全部上市個股）"""
     url = "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY_ALL?response=json"
     print("[TWSE] 正在抓取上市全市場日行情...")
-    data = fetch_json(url)
-    raw_date = data.get("date", "")
-    if re.match(r"^\d{8}$", raw_date):
-        trade_date = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}"
+    raw = fetch_text(url)
+    rows = []
+    trade_date = ""
+    if raw.lstrip().startswith("{"):
+        # 舊格式：JSON（若證交所恢復回傳 JSON）
+        data = json.loads(raw)
+        raw_date = data.get("date", "")
+        if re.match(r"^\d{8}$", raw_date):
+            trade_date = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:8]}"
+        rows = data.get("data", [])
     else:
+        # 新格式：CSV（2026-11-27 起證交所改回傳 text/csv）
+        # 欄位：日期,證券代號,證券名稱,成交股數,成交金額,開盤價,最高價,最低價,收盤價,漲跌價差,成交筆數
+        for r in csv.reader(io.StringIO(raw)):
+            if len(r) < 11 or r[0].strip() == "日期":
+                continue
+            if not trade_date:
+                trade_date = roc_to_iso(r[0])
+            # 轉成與舊 JSON 相同的 10 欄位順序：[0]代號 [1]名稱 [2]成交股數 [3]成交金額 [4]開盤 [5]最高 [6]最低 [7]收盤 [8]漲跌價差 [9]成交筆數
+            rows.append(r[1:11])
+    if not trade_date:
         trade_date = datetime.date.today().isoformat()
 
-    rows = data.get("data", [])
     count = 0
     for r in rows:
         # 欄位：[0]代號 [1]名稱 [2]成交股數 [3]成交金額 [4]開盤 [5]最高 [6]最低 [7]收盤 [8]漲跌價差 [9]成交筆數
