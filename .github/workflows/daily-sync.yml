@@ -2,8 +2,10 @@ name: Daily TWSE & TPEx Full Market Sync
 
 on:
   schedule:
-    # 週一至週五 台灣時間 15:40 (UTC 07:40) 盤後自動更新（避開 15:00-15:30 三大法人發布空窗）
+    # 第一班：週一至週五 台灣時間 15:40 (UTC 07:40) — 先同步收盤行情與三大法人（--skip-chips）
     - cron: '40 7 * * 1-5'
+    # 第二班：週一至週五 台灣時間 21:30 (UTC 13:30) — 補齊融資融券、券資比、借券賣出與大盤維持率（並歸檔 TPEx 最新日快照）
+    - cron: '30 13 * * 1-5'
   workflow_dispatch:
 
 permissions:
@@ -21,12 +23,16 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Run full market sync (with baseline CSV seed if DB is new)
+      - name: Run market sync (15:40 --skip-chips / 21:30 full chips)
         run: |
+          EXTRA_FLAGS=""
+          if [ "${{ github.event.schedule }}" = "40 7 * * 1-5" ]; then
+            EXTRA_FLAGS="--skip-chips"
+          fi
           if [ ! -f tw_full_market.db ] && [ -f tw_stocks_database_43_20261125.csv ]; then
-            python3 tw_full_market_sync.py --seed-csv tw_stocks_database_43_20261125.csv
+            python3 tw_full_market_sync.py --seed-csv tw_stocks_database_43_20261125.csv $EXTRA_FLAGS
           else
-            python3 tw_full_market_sync.py
+            python3 tw_full_market_sync.py $EXTRA_FLAGS
           fi
 
       - name: Commit updated full-market database

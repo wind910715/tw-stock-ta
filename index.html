@@ -239,6 +239,7 @@
               <th class="py-2.5 px-3 font-medium text-right">收盤價 (單日)</th>
               <th class="py-2.5 px-3 font-medium text-right text-cyan-300">成交量 (張)</th>
               <th class="py-2.5 px-3 font-medium text-right">法人籌碼</th>
+              <th class="py-2.5 px-3 font-medium text-right">信用／借券</th>
               <th class="py-2.5 px-3 font-medium text-right">S02 RS (vs MA50)</th>
               <th class="py-2.5 px-3 font-medium">S04 黃金雲帶</th>
               <th class="py-2.5 px-3 font-medium">S01 九轉</th>
@@ -2416,6 +2417,9 @@
       if (payload.taiex) {
         Object.entries(payload.taiex).forEach(([dt, val]) => extraTaiexMap.set(dt, val));
       }
+      if (Array.isArray(payload.market_chips)) {
+        window.__marketChips = payload.market_chips;
+      }
       let added = 0;
       Object.entries(payload.stocks).forEach(([k, meta]) => {
         REAL_TW_STOCKS[k] = meta;
@@ -2534,9 +2538,10 @@
       const action = plan ? plan.action : 'WAIT';
       const rr = plan ? plan.rr : 0;
       const inst = meta.inst || null;
+      const chips = meta.chips || null;
       return {
         key, short: meta.short, market: meta.market || '自訂', sector: meta.sector || 'CSV',
-        close: d.close, volLots, action, rr, inst, ret1d, retAug, rsStrong, rsPct, rsNh20, goldCloud, ema5Up,
+        close: d.close, volLots, action, rr, inst, chips, ret1d, retAug, rsStrong, rsPct, rsNh20, goldCloud, ema5Up,
         tdText, tdRecent, maxSc5, hi20, lo20, m60, ratio52, score, isCore: CORE_STOCK_KEYS.has(key)
       };
     }
@@ -2608,7 +2613,9 @@
       });
 
       const colors = getColors();
-      document.getElementById('screenerStats').textContent = screenerState.scope === 'core' ? `核心清單：${filtered.length} / ${rows.length} 檔（完整資料庫共 ${totalDbCount} 檔）` : `完整資料庫：${filtered.length} / ${rows.length} 檔個股`;
+      const twseChip = Array.isArray(window.__marketChips) ? window.__marketChips.find(m => m.market === '上市' && m.keep_rate != null) : null;
+      const krText = twseChip ? `｜大盤融資維持率 ${Number(twseChip.keep_rate).toFixed(2)}%` : '';
+      document.getElementById('screenerStats').textContent = (screenerState.scope === 'core' ? `核心清單：${filtered.length} / ${rows.length} 檔（完整資料庫共 ${totalDbCount} 檔）` : `完整資料庫：${filtered.length} / ${rows.length} 檔個股`) + krText;
       const tbody = document.getElementById('screenerTbody');
       const mobileCards = document.getElementById('screenerMobileCards');
       if (filtered.length === 0) {
@@ -2665,6 +2672,11 @@
                 ? `<span class="px-1.5 py-0.5 rounded ${r.inst.total >= 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'} font-semibold">${r.inst.total >= 0 ? 'BUY +' : 'SELL '}${r.inst.total.toLocaleString('en-US')}</span>`
                 : '<span class="text-gray-600">—</span>'}
             </td>
+            <td class="py-2.5 px-3 text-right font-mono-num text-[11px]">
+              ${r.chips
+                ? `<div class="text-amber-300">券資 ${Number(r.chips.short_margin_ratio_pct || 0).toFixed(2)}%</div><div class="text-[10px] text-gray-400">借券 ${Number(r.chips.sbl_short_bal || 0).toLocaleString('en-US')} 張</div>`
+                : '<span class="text-gray-600">—</span>'}
+            </td>
             <td class="py-2.5 px-3 text-right">${rsBadge}</td>
             <td class="py-2.5 px-3">${cloudBadge}</td>
             <td class="py-2.5 px-3">${tdBadge}</td>
@@ -2708,6 +2720,9 @@
                           : '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-800 text-gray-400">WAIT</span>')}
                       ${r.inst && r.inst.total != null
                         ? `<span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded ${r.inst.total >= 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}">${r.inst.total >= 0 ? '法人+' : '法人'}${r.inst.total.toLocaleString('en-US')}</span>`
+                        : ''}
+                      ${r.chips
+                        ? `<span class="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">券資${Number(r.chips.short_margin_ratio_pct || 0).toFixed(1)}%｜借券${Number(r.chips.sbl_short_bal || 0).toLocaleString('en-US')}</span>`
                         : ''}
                     </div>
                     <div class="text-[11px] text-gray-500 truncate">${r.sector}</div>
